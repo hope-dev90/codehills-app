@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { useRoute, RouteProp } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '../components/Screen';
@@ -11,20 +11,21 @@ import { Chip } from '../components/Chip';
 import { TextField } from '../components/TextField';
 import { EmptyState } from '../components/StateViews';
 import { colors, radius, shadow } from '../theme';
-import { demoBusinessOrders } from '../data/business';
+import { fetchBusinessOrders } from '../services/business';
 import { useRootNav } from '../hooks/useRootNav';
 import { useApp } from '../hooks/AppContext';
-import { useLearningResources } from '../hooks/useResource';
 import { formatRwf } from '../utils/format';
+import { modelToText, planToText } from '../utils/businessExport';
+import { BusinessToolkit } from '../components/business/BusinessToolkit';
 import { hasErrors, validatePositiveNumber, validateRequired } from '../utils/validation';
 import {
   generateBusinessModel,
   generateBusinessPlan,
-  isGeminiConfigured,
   type BusinessModelCanvas,
   type BusinessPlan,
-} from '../services/gemini';
+} from '../services/businessAi';
 import type { RootStackParamList } from '../navigation/types';
+import type { BusinessOrder } from '../types';
 
 /* -------------------------------------------------------------------------- */
 /* Async AI state                                                              */
@@ -53,22 +54,21 @@ function asyncReducer<T>(_: AsyncState<T>, action: AsyncAction<T>): AsyncState<T
 /* Screen                                                                      */
 /* -------------------------------------------------------------------------- */
 
-type Tab = 'plan' | 'model' | 'products' | 'orders' | 'learning';
+type Tab = 'plan' | 'model' | 'products' | 'orders' | 'toolkit';
 
 const tabs: { id: Tab; label: string }[] = [
   { id: 'plan', label: 'Business Plan' },
   { id: 'model', label: 'Business Model' },
   { id: 'products', label: 'Products' },
   { id: 'orders', label: 'Orders' },
-  { id: 'learning', label: 'Learning' },
+  { id: 'toolkit', label: 'Toolkit' },
 ];
 
-/** Screen 15: business profile with an AI-generated plan and business model, products, orders and learning. */
+/** Screen 15: business profile with an AI-generated plan and business model, products, orders and a business toolkit. */
 export default function BusinessDashboardScreen() {
   const navigation = useRootNav();
   const { params } = useRoute<RouteProp<RootStackParamList, 'BusinessDashboard'>>();
   const { data, addBusinessProduct, removeBusinessProduct } = useApp();
-  const resources = useLearningResources();
 
   const materials = useMemo(
     () => (params?.materials ?? []).filter(Boolean),
@@ -96,6 +96,22 @@ export default function BusinessDashboardScreen() {
   const modelLoadedKey = useRef<string | null>(null);
 
   const business = data.business;
+
+  // Orders customers placed for this business; loaded when the tab is opened.
+  const [orders, setOrders] = useState<{ status: 'idle' | 'loading' | 'error' | 'ready'; items: BusinessOrder[]; earningsRwf: number; newCount: number }>(
+    { status: 'idle', items: [], earningsRwf: 0, newCount: 0 },
+  );
+  const [ordersAttempt, setOrdersAttempt] = useState(0);
+  useEffect(() => {
+    if (tab !== 'orders' || !business) return;
+    let alive = true;
+    fetchBusinessOrders()
+      .then((r) => alive && setOrders({ status: 'ready', items: r.items, earningsRwf: r.stats.earningsRwf, newCount: r.stats.newCount }))
+      .catch(() => alive && setOrders((o) => ({ ...o, status: 'error' })));
+    return () => {
+      alive = false;
+    };
+  }, [tab, business, ordersAttempt]);
 
   // Generate the business plan as soon as we know the business.
   useEffect(() => {
@@ -149,8 +165,6 @@ export default function BusinessDashboardScreen() {
       </Screen>
     );
   }
-
-  const demoEarnings = demoBusinessOrders.reduce((n, o) => n + o.totalRwf, 0);
 
   const addProduct = () => {
     const next = {
@@ -234,7 +248,7 @@ export default function BusinessDashboardScreen() {
               </View>
             )}
             {planState.status === 'success' && (
-              <PlanView plan={planState.data} onAddProduct={addIdeaAsProduct} onRegenerate={() => setPlanAttempt((a) => a + 1)} />
+              <PlanView businessName={business.name} plan={planState.data} onAddProduct={addIdeaAsProduct} onRegenerate={() => setPlanAttempt((a) => a + 1)} />
             )}
           </View>
         )}
@@ -262,7 +276,7 @@ export default function BusinessDashboardScreen() {
               </View>
             )}
             {modelState.status === 'success' && (
-              <ModelView model={modelState.data} onRegenerate={() => setModelAttempt((a) => a + 1)} />
+              <ModelView businessName={business.name} model={modelState.data} onRegenerate={() => setModelAttempt((a) => a + 1)} />
             )}
           </View>
         )}
@@ -310,49 +324,50 @@ export default function BusinessDashboardScreen() {
         {tab === 'orders' && (
           <View>
             <View style={styles.stats}>
-              <Stat label="Orders" value={String(demoBusinessOrders.length)} />
-              <Stat label="Earnings" value={formatRwf(demoEarnings)} />
-              <Stat label="Story rewards" value={String(demoBusinessOrders.length)} />
+              <Stat label="Orders" value={String(orders.items.length)} />
+              <Stat label="Earnings" value={formatRwf(orders.earningsRwf)} />
+              <Stat label="New" value={String(orders.newCount)} />
             </View>
             <SectionTitle>Orders</SectionTitle>
-            {demoBusinessOrders.map((o) => (
-              <View key={o.id} style={styles.rowCard}>
-                <View style={{ flex: 1 }}>
-                  <AppText variant="subheading">{o.customer}</AppText>
-                  <AppText variant="small" color={colors.muted}>{o.item} · {formatRwf(o.totalRwf)}</AppText>
-                </View>
-                <View style={styles.status}>
-                  <AppText variant="caption" color={colors.chocolate} style={{ fontFamily: 'Outfit_700Bold' }}>
-                    {o.status}
-                  </AppText>
-                </View>
+            {orders.status === 'loading' || orders.status === 'idle' ? (
+              <ActivityIndicator color={colors.caramel} style={{ marginTop: 20 }} />
+            ) : orders.status === 'error' ? (
+              <View style={styles.stateBox}>
+                <AppText variant="small" color={colors.muted} style={[styles.center, { marginBottom: 12 }]}>
+                  Could not load your orders. Check your connection.
+                </AppText>
+                <Button title="Try again" icon="refresh" variant="secondary" onPress={() => {
+                  setOrders((o) => ({ ...o, status: 'loading' }));
+                  setOrdersAttempt((a) => a + 1);
+                }} />
               </View>
-            ))}
+            ) : orders.items.length === 0 ? (
+              <View style={styles.stateBox}>
+                <Ionicons name="receipt-outline" size={30} color={colors.muted} />
+                <AppText variant="small" color={colors.muted} style={[styles.center, { marginTop: 8 }]}>
+                  No orders yet. When customers order your products, they will appear here.
+                </AppText>
+              </View>
+            ) : (
+              orders.items.map((o) => (
+                <View key={o.id} style={styles.rowCard}>
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="subheading">{o.customer}</AppText>
+                    <AppText variant="small" color={colors.muted}>{o.item} · {formatRwf(o.totalRwf)}</AppText>
+                  </View>
+                  <View style={styles.status}>
+                    <AppText variant="caption" color={colors.chocolate} style={{ fontFamily: 'Outfit_700Bold' }}>
+                      {o.status}
+                    </AppText>
+                  </View>
+                </View>
+              ))
+            )}
           </View>
         )}
 
-        {/* Learning */}
-        {tab === 'learning' && (
-          <View>
-            <SectionTitle>Business learning</SectionTitle>
-            {resources.data.map((r) => (
-              <Pressable
-                key={r.id}
-                style={styles.rowCard}
-                onPress={() => navigation.navigate('LearningResource', { resourceId: r.id })}
-                accessibilityRole="button"
-                accessibilityLabel={`Open lesson: ${r.title}`}
-              >
-                <Ionicons name="school-outline" size={22} color={colors.caramel} />
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <AppText variant="subheading">{r.title}</AppText>
-                  <AppText variant="small" color={colors.muted}>{r.summary}</AppText>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-              </Pressable>
-            ))}
-          </View>
-        )}
+        {/* Toolkit */}
+        {tab === 'toolkit' && <BusinessToolkit />}
 
       </ScrollView>
     </Screen>
@@ -364,10 +379,12 @@ export default function BusinessDashboardScreen() {
 /* -------------------------------------------------------------------------- */
 
 function PlanView({
+  businessName,
   plan,
   onAddProduct,
   onRegenerate,
 }: {
+  businessName: string;
   plan: BusinessPlan;
   onAddProduct: (name: string, priceRwf: number) => void;
   onRegenerate: () => void;
@@ -486,10 +503,16 @@ function PlanView({
       )}
 
       <AppText variant="caption" color={colors.muted} style={{ marginTop: 6, marginBottom: 12 }}>
-        {isGeminiConfigured()
-          ? 'Created by Gemini. Amounts are rough estimates — check prices in your local market before spending.'
-          : 'Demo plan — add EXPO_PUBLIC_GEMINI_API_KEY to .env for a personalised AI-generated plan.'}
+        AI-generated suggestions. Amounts are rough estimates — check prices in your local market, and confirm
+        registration and tax requirements with RDB and RRA before you act.
       </AppText>
+      <Button
+        title="Share plan"
+        icon="share-outline"
+        onPress={() => Share.share({ title: `${businessName} business plan`, message: planToText(businessName, plan) }).catch(() => {})}
+        accessibilityHint="Opens your phone's share menu with the plan as text"
+        style={{ marginBottom: 10 }}
+      />
       <Button title="Regenerate plan" icon="refresh" variant="secondary" onPress={onRegenerate} />
     </View>
   );
@@ -515,7 +538,7 @@ const MODEL_BLOCKS: {
   { key: 'revenueStreams', icon: 'trending-up-outline', title: 'Revenue streams' },
 ];
 
-function ModelView({ model, onRegenerate }: { model: BusinessModelCanvas; onRegenerate: () => void }) {
+function ModelView({ businessName, model, onRegenerate }: { businessName: string; model: BusinessModelCanvas; onRegenerate: () => void }) {
   const blocks = MODEL_BLOCKS.filter((b) => model[b.key].length > 0);
   const total = blocks.reduce((n, b) => n + model[b.key].length, 0);
 
@@ -540,10 +563,15 @@ function ModelView({ model, onRegenerate }: { model: BusinessModelCanvas; onRege
       ))}
 
       <AppText variant="caption" color={colors.muted} style={{ marginTop: 6, marginBottom: 12 }}>
-        {isGeminiConfigured()
-          ? `Created by Gemini across ${total} points — use it as a starting point and adapt it to your market.`
-          : 'Demo model — add EXPO_PUBLIC_GEMINI_API_KEY to .env for a personalised AI-generated model.'}
+        {`AI-generated suggestions across ${total} points — use them as a starting point and adapt them to your market.`}
       </AppText>
+      <Button
+        title="Share model"
+        icon="share-outline"
+        onPress={() => Share.share({ title: `${businessName} business model`, message: modelToText(businessName, model) }).catch(() => {})}
+        accessibilityHint="Opens your phone's share menu with the model as text"
+        style={{ marginBottom: 10 }}
+      />
       <Button title="Regenerate model" icon="refresh" variant="secondary" onPress={onRegenerate} />
     </View>
   );

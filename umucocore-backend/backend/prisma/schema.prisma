@@ -55,14 +55,36 @@ enum EventCategory {
   Festival
   Coffee
   Culture
+  Holiday
+  Business
+  Sport
+  Commemoration
+}
+
+/// How sure the date is: confirmed by the organiser, a recurring date
+/// (public holidays), or not announced yet.
+enum EventDateStatus {
+  confirmed
+  recurring
+  tba
 }
 
 enum OrderStatus {
+  pending   // pre-order request received, not yet confirmed by the admin
+  confirmed
+  fulfilled
   placed
   preparing
   shipped
   delivered
   cancelled
+}
+
+enum EmailStatus {
+  pending
+  sent
+  failed
+  skipped // email is not configured on the server
 }
 
 enum PaymentStatus {
@@ -157,6 +179,12 @@ model Story {
   relatedStoryIds  String[]
   xpReward         Int      @default(0)
   sourceNote       String?
+  /// [{ title, url }] the story is based on
+  sources          Json?
+  imageAuthor      String?
+  imageLicense     String?
+  imageLicenseUrl  String?
+  imageSourceUrl   String?
   isDemo           Boolean  @default(false)
   isPublished      Boolean  @default(true)
   createdAt        DateTime @default(now())
@@ -172,15 +200,28 @@ model Story {
 }
 
 model Destination {
-  id          String              @id
-  name        String
-  category    DestinationCategory
-  summary     String
-  description String
-  latitude    Float
-  longitude   Float
-  imageKey    String?
-  imageUrl    String?
+  id            String              @id
+  name          String
+  nameRw        String?
+  category      DestinationCategory
+  summary       String
+  description   String
+  latitude      Float
+  longitude     Float
+  district      String?
+  province      String?
+  howToGetThere String?
+  bestTime      String?
+  officialUrl   String?
+  /// URLs the facts come from
+  sources       String[]            @default([])
+  imageKey      String?
+  imageUrl      String?
+  /// Photo attribution (e.g. Wikimedia Commons)
+  imageAuthor     String?
+  imageLicense    String?
+  imageLicenseUrl String?
+  imageSourceUrl  String?
   isDemo      Boolean             @default(false)
   isPublished Boolean             @default(true)
   createdAt   DateTime            @default(now())
@@ -191,17 +232,39 @@ model Destination {
 }
 
 model Event {
-  id          String        @id @default(cuid())
-  title       String
-  category    EventCategory
-  location    String
-  dateLabel   String
-  startsAt    DateTime?
-  endsAt      DateTime?
-  summary     String
-  description String
-  imageKey    String?
-  imageUrl    String?
+  id            String          @id @default(cuid())
+  title         String
+  category      EventCategory
+  /// Venue name, or "Nationwide"
+  location      String
+  dateLabel     String
+  startsAt      DateTime?
+  endsAt        DateTime?
+  /// Date-only event (no start time); startsAt/endsAt are midnight Kigali time
+  allDay        Boolean         @default(false)
+  dateStatus    EventDateStatus @default(confirmed)
+  /// For TBA events: the month it usually happens, e.g. "September"
+  typicalMonth  String?
+  /// For recurring events, e.g. "Every 1 July"
+  recurrence    String?
+  district      String?
+  latitude      Float?
+  longitude     Float?
+  organizer     String?
+  officialUrl   String?
+  ticketUrl     String?
+  isFree        Boolean?
+  /// Ideas for local businesses around the event (null for commemorations)
+  opportunities String?
+  sources       String[]        @default([])
+  summary       String
+  description   String
+  imageKey      String?
+  imageUrl      String?
+  imageAuthor     String?
+  imageLicense    String?
+  imageLicenseUrl String?
+  imageSourceUrl  String?
   isDemo      Boolean       @default(false)
   isPublished Boolean       @default(true)
   createdAt   DateTime      @default(now())
@@ -289,9 +352,19 @@ model Order {
   totalRwf           Int
   currency           String        @default("RWF")
   deliveryFullName   String
-  deliveryPhone      String
+  // Phone is no longer collected; kept nullable so older orders stay readable.
+  deliveryPhone      String?
   deliveryAddress    String
   deliveryCity       String
+  customerEmail      String?
+  customerNote       String?
+  /// Client-generated key that makes a repeated submit return the same order.
+  idempotencyKey     String?       @unique
+  adminEmailStatus    EmailStatus  @default(pending)
+  customerEmailStatus EmailStatus  @default(pending)
+  emailAttempts      Int           @default(0)
+  emailLastError     String?
+  emailLastAttemptAt DateTime?
   status             OrderStatus   @default(placed)
   paymentStatus      PaymentStatus @default(unpaid)
   paymentMethod      PaymentMethod @default(cash_on_delivery)

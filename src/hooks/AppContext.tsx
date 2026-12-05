@@ -57,12 +57,13 @@ interface AppContextValue {
   addToCart: (product: Product, quantity?: number) => void;
   setCartQuantity: (productId: string, quantity: number) => void;
   removeFromCart: (productId: string) => void;
-  placeDemoOrder: (delivery: DeliveryDetails) => Promise<Order>;
+  /** Sends a pre-order request. Reuse `idempotencyKey` when retrying the same checkout. */
+  placeOrder: (delivery: DeliveryDetails, idempotencyKey: string) => Promise<Order>;
   setLanguage: (code: LanguageCode) => void;
   saveBusiness: (input: Pick<BusinessProfile, 'name' | 'category' | 'description' | 'imageUri'>) => Promise<void>;
   addBusinessProduct: (name: string, priceRwf: number) => Promise<void>;
   removeBusinessProduct: (id: string) => Promise<void>;
-  resetDemoData: () => Promise<void>;
+  clearLocalData: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -323,20 +324,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const dataRef = useRef(data);
   useEffect(() => { dataRef.current = data; });
 
-  const placeDemoOrder = useCallback(
-    async (delivery: DeliveryDetails) => {
+  const placeOrder = useCallback(
+    async (delivery: DeliveryDetails, idempotencyKey: string) => {
       const current = dataRef.current;
       if (current.cart.length === 0) throw new Error('Your cart is empty');
       const order = await orderService.createOrder({
         lines: current.cart,
         delivery,
-        shippingRwf: config.demoShippingRwf,
+        shippingRwf: config.shippingRwf,
         unlockedStoryIds: current.unlockedStories,
+        idempotencyKey,
       });
       update((p) => ({
         ...p,
         cart: [],
-        orders: [order, ...p.orders],
+        // A retried request can return an order we already have.
+        orders: [order, ...p.orders.filter((o) => o.id !== order.id)],
         unlockedStories:
           order.rewardStoryId && !p.unlockedStories.includes(order.rewardStoryId)
             ? [...p.unlockedStories, order.rewardStoryId]
@@ -406,7 +409,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // ── Reset ─────────────────────────────────────────────────────────────────────
 
-  const resetDemoData = useCallback(async () => {
+  const clearLocalData = useCallback(async () => {
     await clearAppData();
     setData(defaultAppData);
   }, []);
@@ -422,18 +425,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       signIn, signUp, signInWithGoogle, signOut, deleteAccount,
       toggleFavorite, toggleBookmark, toggleSavedPlace,
       addToCart, setCartQuantity, removeFromCart,
-      placeDemoOrder, setLanguage,
+      placeOrder, setLanguage,
       saveBusiness, addBusinessProduct, removeBusinessProduct,
-      resetDemoData,
+      clearLocalData,
     }),
     [
       ready, data, cartCount, cartSubtotal,
       signIn, signUp, signInWithGoogle, signOut, deleteAccount,
       toggleFavorite, toggleBookmark, toggleSavedPlace,
       addToCart, setCartQuantity, removeFromCart,
-      placeDemoOrder, setLanguage,
+      placeOrder, setLanguage,
       saveBusiness, addBusinessProduct, removeBusinessProduct,
-      resetDemoData,
+      clearLocalData,
     ],
   );
 

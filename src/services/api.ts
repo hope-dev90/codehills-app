@@ -12,8 +12,8 @@ import { api } from './apiClient';
 import { mockStories, getStoryById } from '../data/stories';
 import { mockProducts }         from '../data/products';
 import { mockDestinations }     from '../data/destinations';
-import { mockEvents }           from '../data/events';
-import { mockLearningResources } from '../data/business';
+import { mockEvents, eventFallbackImage } from '../data/events';
+import { formatEventDateLabel } from '../utils/eventDates';
 import type { ContentService }  from './interfaces';
 import type { Story, Product, Destination, EventItem, LearningResource } from '../types';
 import type { ImageKey } from '../data/images';
@@ -28,7 +28,8 @@ interface ApiStory {
   latitude?: number; longitude?: number; summary: string;
   contentSummary?: string; body: string[]; tags: string[]; gallery: string[];
   imageKey?: string; imageUrl?: string; relatedStoryIds: string[];
-  xpReward: number; sourceNote?: string; isDemo: boolean;
+  xpReward: number; sourceNote?: string; sources?: { title: string; url: string }[];
+  imageCredit?: Story['imageCredit']; isDemo: boolean;
 }
 
 interface ApiProduct {
@@ -42,14 +43,20 @@ interface ApiProduct {
 }
 
 interface ApiDestination {
-  id: string; name: string; category: string; summary: string; description: string;
-  latitude: number; longitude: number; imageKey?: string; imageUrl?: string; isDemo: boolean;
+  id: string; name: string; nameRw?: string | null; category: string; summary: string; description: string;
+  latitude: number; longitude: number; district?: string | null; province?: string | null;
+  howToGetThere?: string | null; bestTime?: string | null; officialUrl?: string | null; sources?: string[];
+  imageKey?: string; imageUrl?: string; imageCredit?: Destination['imageCredit']; isDemo: boolean;
 }
 
 interface ApiEvent {
   id: string; title: string; category: string; location: string; dateLabel: string;
-  startsAt?: string; endsAt?: string; summary: string; description: string;
-  imageKey?: string; imageUrl?: string; isDemo: boolean;
+  startsAt?: string | null; endsAt?: string | null; dateStatus?: EventItem['dateStatus'];
+  typicalMonth?: string | null; recurrence?: string | null; district?: string | null;
+  latitude?: number | null; longitude?: number | null; organizer?: string | null;
+  officialUrl?: string | null; ticketUrl?: string | null; isFree?: boolean | null;
+  opportunities?: string | null; sources?: string[]; summary: string; description: string;
+  imageKey?: string; imageUrl?: string; imageCredit?: EventItem['imageCredit']; isDemo: boolean;
 }
 
 interface ApiLearning {
@@ -75,6 +82,8 @@ function mapStory(s: ApiStory): Story {
     explorerCategory: s.explorerCategory,
     isDemo: s.isDemo,
     sourceNote: s.sourceNote,
+    sources: s.sources ?? [],
+    imageCredit: s.imageCredit ?? null,
   };
 }
 
@@ -106,13 +115,21 @@ function mapDestination(d: ApiDestination): Destination {
   return {
     id: d.id,
     name: d.name,
+    nameRw: d.nameRw ?? null,
     category: d.category as Destination['category'],
     summary: d.summary,
     description: d.description,
     latitude: d.latitude,
     longitude: d.longitude,
+    district: d.district ?? null,
+    province: d.province ?? null,
+    howToGetThere: d.howToGetThere ?? null,
+    bestTime: d.bestTime ?? null,
+    officialUrl: d.officialUrl ?? null,
+    sources: d.sources ?? [],
     image: (d.imageKey ?? 'hills') as ImageKey,
-    imageUrl: d.imageUrl,
+    imageUrl: d.imageUrl ?? undefined,
+    imageCredit: d.imageCredit ?? null,
     isDemo: d.isDemo,
   };
 }
@@ -123,11 +140,27 @@ function mapEvent(e: ApiEvent): EventItem {
     title: e.title,
     category: e.category as EventItem['category'],
     location: e.location,
-    dateLabel: e.dateLabel,
+    // Format on the device so labels match the rest of the app.
+    dateLabel: e.startsAt || e.recurrence || e.typicalMonth ? formatEventDateLabel(e) : e.dateLabel,
+    startsAt: e.startsAt ?? null,
+    endsAt: e.endsAt ?? null,
+    dateStatus: e.dateStatus ?? 'confirmed',
+    typicalMonth: e.typicalMonth ?? null,
+    recurrence: e.recurrence ?? null,
+    district: e.district ?? null,
+    latitude: e.latitude ?? null,
+    longitude: e.longitude ?? null,
+    organizer: e.organizer ?? null,
+    officialUrl: e.officialUrl ?? null,
+    ticketUrl: e.ticketUrl ?? null,
+    isFree: e.isFree ?? null,
+    opportunities: e.opportunities ?? null,
+    sources: e.sources ?? [],
     summary: e.summary,
     description: e.description,
-    image: (e.imageKey ?? 'festival') as ImageKey,
-    imageUrl: e.imageUrl,
+    image: (e.imageKey as ImageKey | undefined) ?? eventFallbackImage(e.category),
+    imageUrl: e.imageUrl ?? undefined,
+    imageCredit: e.imageCredit ?? null,
     isDemo: e.isDemo,
   };
 }
@@ -149,7 +182,8 @@ const mockContentService: ContentService = {
   getProducts:        async () => mockProducts,
   getDestinations:    async () => mockDestinations,
   getEvents:          async () => mockEvents,
-  getLearningResources: async () => mockLearningResources,
+  // Lessons are written by the team in the admin dashboard; there are none offline.
+  getLearningResources: async () => [],
 };
 
 // ─── HTTP implementation ──────────────────────────────────────────────────────
@@ -240,8 +274,7 @@ export async function fetchEvent(id: string): Promise<EventItem | null> {
 
 export async function fetchLearningResource(id: string): Promise<LearningResource | null> {
   if (config.useMockData) {
-    const { mockLearningResources } = await import('../data/business');
-    return mockLearningResources.find((r) => r.id === id) ?? null;
+    return null;
   }
   try {
     return mapLearning(await api.get<ApiLearning>(`/learning/${id}`));

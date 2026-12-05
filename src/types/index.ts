@@ -20,6 +20,9 @@ export interface Story {
   /** True while the content is sample text and not verified heritage material. */
   isDemo: boolean;
   sourceNote?: string;
+  /** Published sources the story is based on. */
+  sources?: { title: string; url: string }[];
+  imageCredit?: ImageCredit | null;
 }
 
 export type ProductCategory = 'Handicrafts' | 'Food & Drinks' | 'Art';
@@ -54,31 +57,73 @@ export interface Product {
 
 export type DestinationCategory = 'Nature' | 'Lakes' | 'Culture' | 'City';
 
+/** Attribution for a licensed photo (e.g. Wikimedia Commons). */
+export interface ImageCredit {
+  author: string;
+  license: string;
+  licenseUrl?: string;
+  /** Page where the licence can be checked. */
+  sourceUrl: string;
+}
+
 export interface Destination {
   id: string;
   name: string;
+  /** Kinyarwanda name, when a published source gives one. */
+  nameRw?: string | null;
   category: DestinationCategory;
   summary: string;
   description: string;
   latitude: number;
   longitude: number;
+  district?: string | null;
+  province?: string | null;
+  howToGetThere?: string | null;
+  bestTime?: string | null;
+  officialUrl?: string | null;
+  /** URLs the facts on this page come from. */
+  sources?: string[];
   image: ImageKey;
   imageUrl?: string;
+  imageCredit?: ImageCredit | null;
   isDemo: boolean;
 }
 
-export type EventCategory = 'Festival' | 'Coffee' | 'Culture';
+export type EventCategory = 'Festival' | 'Coffee' | 'Culture' | 'Holiday' | 'Business' | 'Sport' | 'Commemoration';
+
+/** confirmed by the organiser · recurring date (e.g. public holiday) · not announced yet */
+export type EventDateStatus = 'confirmed' | 'recurring' | 'tba';
 
 export interface EventItem {
   id: string;
   title: string;
   category: EventCategory;
+  /** Venue name, or "Nationwide" */
   location: string;
   dateLabel: string;
+  /** "YYYY-MM-DD" for all-day events (Kigali day), ISO date-time otherwise; null when TBA. */
+  startsAt?: string | null;
+  endsAt?: string | null;
+  dateStatus?: EventDateStatus;
+  /** For TBA events, e.g. "September" */
+  typicalMonth?: string | null;
+  /** For recurring events, e.g. "Every 1 July" */
+  recurrence?: string | null;
+  district?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  organizer?: string | null;
+  officialUrl?: string | null;
+  ticketUrl?: string | null;
+  isFree?: boolean | null;
+  /** Ideas for local businesses around the event. */
+  opportunities?: string | null;
+  sources?: string[];
   summary: string;
   description: string;
   image: ImageKey;
   imageUrl?: string;
+  imageCredit?: ImageCredit | null;
   isDemo: boolean;
 }
 
@@ -92,16 +137,31 @@ export interface CartItem {
   quantity: number;
 }
 
+/** Pre-order contact and delivery details. Contact is by email only. */
 export interface DeliveryDetails {
   fullName: string;
-  phone: string;
+  email: string;
+  district: string;
   address: string;
-  city: string;
+  note?: string;
+  /** Orders saved by app versions before the email flow. */
+  phone?: string;
+  city?: string;
 }
+
+export type EmailDeliveryStatus = 'pending' | 'sent' | 'failed' | 'skipped';
 
 export type PaymentMethod = 'cash_on_delivery' | 'mtn_momo' | 'airtel_money' | 'card';
 
-export type OrderFulfillmentStatus = 'placed' | 'preparing' | 'shipped' | 'delivered' | 'cancelled';
+export type OrderFulfillmentStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'fulfilled'
+  | 'cancelled'
+  | 'placed'
+  | 'preparing'
+  | 'shipped'
+  | 'delivered';
 export type OrderPaymentStatus =
   | 'unpaid'
   | 'pending'
@@ -124,6 +184,8 @@ export interface Order {
   paymentMethod: PaymentMethod;
   isDemo: boolean;
   rewardStoryId: string | null;
+  /** Whether the confirmation email reached the customer (server-reported). */
+  emailStatus?: { admin: EmailDeliveryStatus | null; customer: EmailDeliveryStatus | null };
 }
 
 export interface BusinessProduct {
@@ -142,7 +204,7 @@ export interface BusinessProfile {
   products: BusinessProduct[];
 }
 
-export interface DemoOrder {
+export interface BusinessOrder {
   id: string;
   customer: string;
   item: string;
