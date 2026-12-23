@@ -11,18 +11,19 @@ const schema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().default(7),
   REFRESH_TOKEN_TTL_DAYS_REMEMBER: z.coerce.number().default(30),
   GOOGLE_CLIENT_ID: z.string().optional(),
-  SUPABASE_URL: z.string().optional(),
-  SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
-  SUPABASE_BUCKET_PREFIX: z.string().default('umucocore'),
-  MAX_UPLOAD_MB: z.coerce.number().default(5),
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default('gemini-1.5-flash'),
+  GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
   PAYMENT_WEBHOOK_SECRET: z.string().optional(),
-  CORS_ORIGINS: z.string().optional(),
   SUPPORT_EMAIL: z.string().email().optional(),
-  ORDER_ADMIN_EMAIL: z.string().email().optional(),
-  RESEND_API_KEY: z.string().min(1).optional(),
-  ORDER_EMAIL_FROM: z.string().email().optional(),
+  // Comma-separated browser origins allowed to call the API (admin dashboard, Expo web).
+  CORS_ORIGINS: z.string().optional(),
+  // Outgoing email (pre-order notifications). Gmail: smtp.gmail.com, port 465, an App Password.
+  SMTP_HOST: z.string().default('smtp.gmail.com'),
+  SMTP_PORT: z.coerce.number().default(465),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  MAIL_FROM: z.string().optional(),
+  ORDER_ADMIN_EMAIL: z.string().email().default('mutimutujehope90@gmail.com'),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -40,8 +41,3 @@ export const env = {
     .map((origin) => origin.trim())
     .filter(Boolean),
 };
-
-if (env.isProd && env.corsOrigins.length === 0) {
-  console.error('Invalid environment configuration:\n  - CORS_ORIGINS: required in production');
-  process.exit(1);
-}

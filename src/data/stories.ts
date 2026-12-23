@@ -3,8 +3,10 @@
  * src/data/stories/*.js.  These are the default content shown in the Stories
  * tab before any backend / CRUD stories are loaded (see services/api.ts).
  *
- * Each raw story object carries an image label. Credited remote imagery must
- * be supplied by the backend; until then SmartImage uses its bundled fallback.
+ * Each raw story object carries an `image` field set to a key inside
+ * assets/images/commonsImageCache.json.  We resolve that key to a remote URL
+ * here and also pick a bundled ImageKey as a graceful fallback for offline
+ * use or broken links (SmartImage tries `uri` first, then `imageKey`).
  *
  * Ruganzu's story uses multilingual { en, rw, fr } objects for title / desc /
  * content; the others use plain strings.  Both shapes are handled below.
@@ -15,6 +17,8 @@ import { ruganzuStory } from './stories/ruganzu';
 import { kigeliStory } from './stories/kigeli';
 import { ryangombeStory } from './stories/ryangombe';
 import { inangaStory } from './stories/inanga';
+import commonsImageCache from '../../assets/images/commonsImageCache.json';
+import researchedRaw from './content/stories.json';
 import type { ImageKey } from './images';
 import type { Story } from '../types';
 
@@ -28,7 +32,7 @@ interface RawStory {
   category: string;
   explorerCategory?: string;
   location?: string;
-  /** Source image label, retained for future credited media mapping. */
+  /** Key into commonsImageCache.json. */
   image: string;
   xpReward?: number;
   desc: string | Localized;
@@ -73,10 +77,11 @@ function toBodyArray(content: string | Localized): string[] {
 }
 
 /** Look up a commons cache key and return the remote URL (or undefined). */
-function resolveImageUrl(_cacheKey: string): string | undefined {
-  // The previous asset manifest was absent from the repository. Do not invent
-  // remote media URLs: SmartImage uses the bundled fallback until credited
-  // image records are provided through the backend.
+function resolveImageUrl(cacheKey: string): string | undefined {
+  const cache = commonsImageCache as Record<string, string>;
+  const url = cache[cacheKey];
+  // Skip base64 data URIs — too heavy for the story cards. Fall back to bundled image.
+  if (url && url.startsWith('http')) return url;
   return undefined;
 }
 
@@ -113,22 +118,67 @@ function relatedIds(currentId: string, category: string, explorer?: string): str
   return Array.from(new Set(picks.map((s) => s.id))).slice(0, 4);
 }
 
-function galleryFor(image: ImageKey): ImageKey[] {
-  const extras: ImageKey[] = ['hills', 'dance', 'imigongo', 'basket', 'lakeKivu', 'artisan'];
-  return extras.filter((k) => k !== image).slice(0, 3);
+// ─── Researched stories (real people and places, with sources) ────────────────
+
+interface RawResearchedStory {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  summary: string;
+  body: string[];
+  tags: string[];
+  location: string;
+  sourceNote: string;
+  sources: { title: string; url: string }[];
+  image: { commonsPage: string; imageUrl: string; author: string; license: string; licenseUrl?: string } | null;
 }
+
+/** Bundled photo shown while the remote one loads (or offline). */
+const RESEARCHED_FALLBACK: Record<string, ImageKey> = {
+  'kakira-imigongo-cooperative': 'imigongo',
+  'agaseke-peace-baskets-gahaya-links': 'basket',
+  'maraba-coffee-cooperative': 'coffeeHarvest',
+  'inyambo-royal-cattle-nyanza': 'exploreNyanza',
+  'iby-iwacu-cultural-village': 'dance',
+  'umuganura-harvest-festival': 'hills',
+  'nyamirambo-womens-center': 'artisan',
+  'lifesten-health-hanga-pitchfest': 'kigali',
+};
+
+const researchedStories: Story[] = (researchedRaw as RawResearchedStory[]).map((r) => ({
+  id: r.id,
+  title: r.title,
+  subtitle: r.subtitle,
+  category: r.category,
+  summary: r.summary,
+  body: r.body,
+  tags: r.tags,
+  image: RESEARCHED_FALLBACK[r.id] ?? 'hills',
+  imageUrl: r.image?.imageUrl,
+  imageCredit: r.image
+    ? { author: r.image.author, license: r.image.license, licenseUrl: r.image.licenseUrl, sourceUrl: r.image.commonsPage }
+    : null,
+  gallery: [],
+  relatedStoryIds: [],
+  location: r.location,
+  isDemo: false,
+  sourceNote: r.sourceNote,
+  sources: r.sources,
+}));
 
 // ─── Public exports ───────────────────────────────────────────────────────────
 
-export const mockStories: Story[] = mappedStories.map((s) => ({
-  ...s,
-  relatedStoryIds: relatedIds(s.id, s.category, s.explorerCategory),
-  gallery: galleryFor(s.image),
-}));
+// The old "gallery" showed unrelated stock photos, so it is left empty until
+// real photos for each story exist.
+export const mockStories: Story[] = [
+  ...mappedStories.map((s) => ({ ...s, relatedStoryIds: relatedIds(s.id, s.category, s.explorerCategory) })),
+  ...researchedStories.map((s) => ({
+    ...s,
+    relatedStoryIds: researchedStories.filter((o) => o.id !== s.id && o.category === s.category).map((o) => o.id).slice(0, 3),
+  })),
+];
 
-export const storyCategories: string[] = Array.from(
-  new Set(rawStories.map((s) => s.category)),
-);
 
 export const getStoryById = (id: string): Story | undefined =>
   mockStories.find((s) => s.id === id);

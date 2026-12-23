@@ -1,6 +1,7 @@
 import { Router } from 'express';
-import { validate } from '../../middleware/validate.js';
 import rateLimit from 'express-rate-limit';
+import { env } from '../../config/env.js';
+import { validate } from '../../middleware/validate.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import {
   registerSchema,
@@ -13,27 +14,20 @@ import * as ctrl from './auth.controller.js';
 
 const router = Router();
 
-const authRateLimit = rateLimit({
+// Slows down password guessing: sign-in attempts are limited per IP on top of the global limit.
+const signInLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 10,
+  limit: env.NODE_ENV === 'test' ? 1000 : 20,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { success: false, message: 'Too many authentication attempts. Try again later.', error: 'AUTH_RATE_LIMITED' },
-});
-
-const refreshRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, message: 'Too many token refresh attempts. Try again later.', error: 'REFRESH_RATE_LIMITED' },
+  message: { success: false, message: 'Too many sign-in attempts. Please wait 15 minutes and try again.', error: 'RATE_LIMITED' },
 });
 
 // Public
-router.post('/register', authRateLimit, validate(registerSchema), ctrl.register);
-router.post('/login',    authRateLimit, validate(loginSchema),    ctrl.login);
-router.post('/google',   authRateLimit, validate(googleSchema),   ctrl.googleSignIn);
-router.post('/refresh',  refreshRateLimit, validate(refreshSchema), ctrl.refresh);
+router.post('/register', signInLimiter, validate(registerSchema), ctrl.register);
+router.post('/login',    signInLimiter, validate(loginSchema),    ctrl.login);
+router.post('/google',   signInLimiter, validate(googleSchema),   ctrl.googleSignIn);
+router.post('/refresh',  validate(refreshSchema),  ctrl.refresh);
 router.post('/logout',   ctrl.logout);
 
 // Protected

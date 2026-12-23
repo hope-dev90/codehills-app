@@ -5,14 +5,20 @@
  * to the server.  The backend is the price authority — it returns the final
  * totals, snapshotted order lines, and the reward story ID.
  *
- * Orders must always reach the backend. A local success state would be
- * misleading because the seller would never receive the request.
+ * Pre-orders: no payment is taken. The server saves the request, then emails
+ * the CodeHills team and sends the customer a confirmation.
+ *
+ * Without an API URL (local development only) orders are created on the
+ * device. When an API URL is configured, a failed request is reported to the
+ * user; nothing is faked locally.
  */
 import { config } from './config';
 import { api } from './apiClient';
 import type { OrderService } from './interfaces';
 import type { Order } from '../types';
 import type { ImageKey } from '../data/images';
+import { makeId } from '../utils/format';
+import { pickRewardStory } from './rewards';
 
 // ─── Response shape from the backend ─────────────────────────────────────────
 
@@ -34,7 +40,10 @@ interface ApiOrder {
   shippingRwf: number;
   totalRwf: number;
   currency: string;
-  delivery: { fullName: string; email: string; phone?: string | null; address: string; city: string; note?: string | null };
+  customer?: { fullName: string; email: string | null };
+  delivery: { fullName: string; address: string; city: string; district?: string; phone?: string };
+  note?: string | null;
+  emailStatus?: Order['emailStatus'];
   status: string;
   paymentStatus: string;
   paymentMethod: string;
@@ -59,8 +68,16 @@ function mapOrder(o: ApiOrder): Order {
     shippingRwf: o.shippingRwf,
     totalRwf: o.totalRwf,
     currency: 'RWF',
-    delivery: { ...o.delivery, note: o.delivery.note ?? undefined },
-    status: (o.status ?? 'placed') as Order['status'],
+    delivery: {
+      fullName: o.customer?.fullName ?? o.delivery.fullName,
+      email: o.customer?.email ?? '',
+      district: o.delivery.district ?? o.delivery.city,
+      address: o.delivery.address,
+      note: o.note ?? undefined,
+      ...(o.delivery.phone && { phone: o.delivery.phone }),
+    },
+    emailStatus: o.emailStatus,
+    status: (o.status ?? 'pending') as Order['status'],
     paymentStatus: (o.paymentStatus ?? 'unpaid') as Order['paymentStatus'],
     paymentMethod: (o.paymentMethod ?? 'cash_on_delivery') as Order['paymentMethod'],
     isDemo: o.isDemo,
@@ -74,21 +91,54 @@ const httpOrderService: OrderService = {
   async createOrder({ lines, delivery, idempotencyKey }) {
     // Only send IDs + quantities — backend recalculates prices
     const payload = {
+      customer: { fullName: delivery.fullName, email: delivery.email },
       lines: lines.map((l) => ({ productId: l.productId, quantity: l.quantity })),
-      delivery,
+      delivery: { district: delivery.district, address: delivery.address },
+      ...(delivery.note ? { note: delivery.note } : {}),
+      idempotencyKey,
       paymentMethod: 'cash_on_delivery',
-      // The server persists this key and returns the first order if a mobile
-      // retry reaches it after the response was lost.
-      idempotencyKey: idempotencyKey ?? `preorder-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`,
     };
-    const order = await api.post<ApiOrder>('/orders', payload);
+    // Generous timeout: the free server tier can take ~a minute to wake up.
+    const order = await api.post<ApiOrder>('/orders', payload, {
+      timeout: 60_000,
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
     return mapOrder(order);
+  },
+};
+
+// ─── Local implementation (development without a backend) ─────────────────────
+
+const localOrderService: OrderService = {
+  async createOrder({ lines, delivery, shippingRwf, unlockedStoryIds }) {
+    const subtotalRwf = lines.reduce((sum, l) => sum + l.priceRwf * l.quantity, 0);
+    const id = makeId('ORD');
+    const order: Order = {
+      id,
+      createdAt: new Date().toISOString(),
+      lines,
+      subtotalRwf,
+      shippingRwf,
+      totalRwf: subtotalRwf + shippingRwf,
+      currency: 'RWF',
+      delivery,
+      status: 'pending',
+      paymentStatus: 'unpaid',
+      paymentMethod: 'cash_on_delivery',
+      isDemo: true,
+      rewardStoryId: pickRewardStory(lines, unlockedStoryIds),
+      emailStatus: { admin: 'skipped', customer: 'skipped' },
+    };
+    return order;
   },
 };
 
 export const orderService: OrderService = {
   async createOrder(input) {
-    return httpOrderService.createOrder(input);
+    // With a backend configured, errors reach the user (with the same
+    // idempotency key, retrying is safe). Local creation is for development only.
+    if (!config.useMockData) return httpOrderService.createOrder(input);
+    return localOrderService.createOrder(input);
   },
 };
 

@@ -13,7 +13,8 @@ export type TabParamList = {
 
 export type RootStackParamList = {
   Landing: undefined;
-  Login: undefined;
+  /** `createdContact` is set right after sign-up so the form can be prefilled. */
+  Login: { createdContact?: string } | undefined;
   Signup: undefined;
   Onboarding: undefined;
   Main: NavigatorScreenParams<TabParamList> | undefined;
@@ -21,9 +22,11 @@ export type RootStackParamList = {
   ProductDetails: { productId: string };
   Cart: undefined;
   Reward: { orderId: string };
-  OrderConfirmation: { orderId: string };
+  /** `justPlaced` shows the "request received" message after checkout. */
+  OrderConfirmation: { orderId: string; justPlaced?: boolean };
   DestinationDetails: { destinationId: string };
   EventDetails: { eventId: string };
+  CultureVideos: undefined;
   StartBusiness: undefined;
   CreateBusiness: { mode?: 'create' | 'edit'; materials?: string[] } | undefined;
   BusinessDashboard: { materials?: string[] } | undefined;

@@ -10,20 +10,22 @@ export interface ApiEnvelope<T> {
 
 export type Role = 'user' | 'admin';
 
-export type OrderStatus = 'pending' | 'confirmed' | 'fulfilled' | 'cancelled' | 'placed' | 'preparing' | 'shipped' | 'delivered';
+export type OrderStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'fulfilled'
+  | 'cancelled'
+  // Statuses used by orders placed before the pre-order flow
+  | 'placed'
+  | 'preparing'
+  | 'shipped'
+  | 'delivered';
+export type EmailStatus = 'pending' | 'sent' | 'failed' | 'skipped';
 export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'failed';
 
-export const ORDER_STATUSES: OrderStatus[] = [
-  'pending',
-  'confirmed',
-  'fulfilled',
-  'cancelled',
-  'placed',
-  'preparing',
-  'shipped',
-  'delivered',
-  'cancelled',
-];
+/** Pre-order lifecycle shown first: pending → confirmed → fulfilled / cancelled. */
+export const ORDER_STATUSES: OrderStatus[] = ['pending', 'confirmed', 'fulfilled', 'cancelled'];
+export const LEGACY_ORDER_STATUSES: OrderStatus[] = ['placed', 'preparing', 'shipped', 'delivered'];
 
 export const PAYMENT_STATUSES: PaymentStatus[] = ['unpaid', 'pending', 'paid', 'failed'];
 
@@ -89,6 +91,20 @@ export interface Stats {
   };
   recentUsers: RecentUser[];
   recentOrders: RecentOrder[];
+  /** Missing when the API is older than the dashboard. */
+  trends?: {
+    weeks: TrendWeek[];
+    topProducts: { name: string; quantity: number }[];
+  };
+}
+
+export interface TrendWeek {
+  /** Monday the week starts on, "YYYY-MM-DD" (Kigali calendar). */
+  week: string;
+  orders: number;
+  valueRwf: number;
+  newUsers: number;
+  totalUsers: number;
 }
 
 // ─── Users ───────────────────────────────────────────────────────────────────
@@ -118,16 +134,24 @@ export interface OrderRow {
   id: string;
   createdAt: string;
   customerName: string;
-  customerContact: string;
+  customerEmail: string | null;
+  /** Email for new orders; phone number for orders from older app versions. */
+  customerContact: string | null;
   deliveryCity: string;
+  deliveryAddress?: string;
+  note: string | null;
+  email: {
+    admin: EmailStatus | null;
+    customer: EmailStatus | null;
+    attempts: number;
+    lastError: string | null;
+    lastAttemptAt: string | null;
+  };
   totalRwf: number;
   currency: string;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
   paymentMethod: string;
-  adminEmailStatus: string;
-  customerEmailStatus: string;
-  emailLastError: string | null;
   itemCount: number;
   lines: OrderLine[];
 }
@@ -161,14 +185,34 @@ export interface Destination {
   description: string;
   latitude: number;
   longitude: number;
+  nameRw: string | null;
+  district: string | null;
+  province: string | null;
+  howToGetThere: string | null;
+  bestTime: string | null;
+  officialUrl: string | null;
+  sources: string[];
   imageKey: string;
   imageUrl: string;
+  imageAuthor: string | null;
+  imageLicense: string | null;
+  imageLicenseUrl: string | null;
+  imageSourceUrl: string | null;
   isPublished: boolean;
   isDemo: boolean;
   createdAt: string;
 }
 
-export type EventCategory = 'Festival' | 'Coffee' | 'Culture';
+export type EventCategory =
+  | 'Festival'
+  | 'Coffee'
+  | 'Culture'
+  | 'Holiday'
+  | 'Business'
+  | 'Sport'
+  | 'Commemoration';
+
+export type EventDateStatus = 'confirmed' | 'recurring' | 'tba';
 
 export interface CustEvent {
   id: string;
@@ -176,6 +220,25 @@ export interface CustEvent {
   category: EventCategory;
   location: string;
   dateLabel: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  allDay: boolean;
+  dateStatus: EventDateStatus;
+  typicalMonth: string | null;
+  recurrence: string | null;
+  district: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  organizer: string | null;
+  officialUrl: string | null;
+  ticketUrl: string | null;
+  isFree: boolean | null;
+  opportunities: string | null;
+  sources: string[];
+  imageAuthor: string | null;
+  imageLicense: string | null;
+  imageLicenseUrl: string | null;
+  imageSourceUrl: string | null;
   summary: string;
   description: string;
   imageKey: string;

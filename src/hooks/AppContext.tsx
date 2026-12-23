@@ -57,12 +57,13 @@ interface AppContextValue {
   addToCart: (product: Product, quantity?: number) => void;
   setCartQuantity: (productId: string, quantity: number) => void;
   removeFromCart: (productId: string) => void;
-  placeOrder: (delivery: DeliveryDetails) => Promise<Order>;
+  /** Sends a pre-order request. Reuse `idempotencyKey` when retrying the same checkout. */
+  placeOrder: (delivery: DeliveryDetails, idempotencyKey: string) => Promise<Order>;
   setLanguage: (code: LanguageCode) => void;
   saveBusiness: (input: Pick<BusinessProfile, 'name' | 'category' | 'description' | 'imageUri'>) => Promise<void>;
   addBusinessProduct: (name: string, priceRwf: number) => Promise<void>;
   removeBusinessProduct: (id: string) => Promise<void>;
-  resetDemoData: () => Promise<void>;
+  clearLocalData: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -82,13 +83,14 @@ async function hydrateUserData(userId: string): Promise<Partial<AppData>> {
       fetchOrders(),
       fetchBusiness(),
     ]);
-    return {
-      favorites:       favorites.status === 'fulfilled'       ? favorites.value       : undefined,
-      bookmarks:       bookmarks.status === 'fulfilled'       ? bookmarks.value       : undefined,
-      unlockedStories: unlockedStories.status === 'fulfilled' ? unlockedStories.value : undefined,
-      orders:          orders.status === 'fulfilled'          ? orders.value          : undefined,
-      business:        business.status === 'fulfilled'        ? business.value        : undefined,
-    };
+    // Only fetches that succeeded overwrite local data; a failed one keeps what the device has.
+    const result: Partial<AppData> = {};
+    if (favorites.status === 'fulfilled') result.favorites = favorites.value;
+    if (bookmarks.status === 'fulfilled') result.bookmarks = bookmarks.value;
+    if (unlockedStories.status === 'fulfilled') result.unlockedStories = unlockedStories.value;
+    if (orders.status === 'fulfilled') result.orders = orders.value;
+    if (business.status === 'fulfilled') result.business = business.value;
+    return result;
   } catch {
     return {};
   }
@@ -321,31 +323,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Latest data for async actions without re-creating callbacks on each change.
   const dataRef = useRef(data);
-  const preOrderKeyRef = useRef<string | null>(null);
   useEffect(() => { dataRef.current = data; });
 
   const placeOrder = useCallback(
-    async (delivery: DeliveryDetails) => {
+    async (delivery: DeliveryDetails, idempotencyKey: string) => {
       const current = dataRef.current;
       if (current.cart.length === 0) throw new Error('Your cart is empty');
-      preOrderKeyRef.current ??= `preorder-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
       const order = await orderService.createOrder({
         lines: current.cart,
         delivery,
-        shippingRwf: config.demoShippingRwf,
+        shippingRwf: config.shippingRwf,
         unlockedStoryIds: current.unlockedStories,
-        idempotencyKey: preOrderKeyRef.current,
+        idempotencyKey,
       });
       update((p) => ({
         ...p,
         cart: [],
-        orders: [order, ...p.orders],
+        // A retried request can return an order we already have.
+        orders: [order, ...p.orders.filter((o) => o.id !== order.id)],
         unlockedStories:
           order.rewardStoryId && !p.unlockedStories.includes(order.rewardStoryId)
             ? [...p.unlockedStories, order.rewardStoryId]
             : p.unlockedStories,
       }));
-      preOrderKeyRef.current = null;
       return order;
     },
     [update],
@@ -410,7 +410,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // ── Reset ─────────────────────────────────────────────────────────────────────
 
-  const resetDemoData = useCallback(async () => {
+  const clearLocalData = useCallback(async () => {
     await clearAppData();
     setData(defaultAppData);
   }, []);
@@ -428,7 +428,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addToCart, setCartQuantity, removeFromCart,
       placeOrder, setLanguage,
       saveBusiness, addBusinessProduct, removeBusinessProduct,
-      resetDemoData,
+      clearLocalData,
     }),
     [
       ready, data, cartCount, cartSubtotal,
@@ -437,7 +437,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addToCart, setCartQuantity, removeFromCart,
       placeOrder, setLanguage,
       saveBusiness, addBusinessProduct, removeBusinessProduct,
-      resetDemoData,
+      clearLocalData,
     ],
   );
 

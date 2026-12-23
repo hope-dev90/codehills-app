@@ -2,8 +2,8 @@
  * Central configuration for the services layer.
  *
  * Set EXPO_PUBLIC_API_URL in .env to point at the UmucoCore backend.
- * Content can use bundled development fixtures when this variable is absent,
- * but checkout never fabricates a successful order.
+ * When the variable is absent the app falls back to mock/local data
+ * so every screen still works without a running server.
  */
 
 import { Platform } from 'react-native';
@@ -34,11 +34,8 @@ export const config = {
   /** Public website that hosts the heritage content this app connects to. */
   contentWebsite: 'https://umucocore.rw/',
 
-  /** Pre-orders are confirmed by email; no payment is collected in the app. */
-  paymentsEnabled: false,
-
   /** Flat shipping fee in RWF — also returned by the backend, kept here for display before order creation. */
-  demoShippingRwf: 2000,
+  shippingRwf: 2000,
 
-  appVersionLabel: 'v1.1.0',
+  appVersionLabel: 'v1.0.0',
 } as const;
